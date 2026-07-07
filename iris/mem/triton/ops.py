@@ -339,7 +339,7 @@ def put(
 
 @triton.jit
 def atomic_add(
-    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None
+    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False
 ):
     """
     Performs an atomic add at the specified rank's memory location.
@@ -373,12 +373,12 @@ def atomic_add(
         >>>     old_val = iris.atomic_add(ptr, increment, cur_rank, remote_rank, heap_bases)
     """
     translated_ptr = __translate(pointer, from_rank, to_rank, heap_bases, hint)
-    return tl.atomic_add(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+    return tl.atomic_add(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
 
 @triton.jit
 def atomic_sub(
-    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None
+    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False
 ):
     """
     Atomically subtracts data from the specified rank's memory location.
@@ -412,11 +412,11 @@ def atomic_sub(
         >>>     old_val = iris.atomic_sub(ptr, decrement, cur_rank, remote_rank, heap_bases)
     """
     translated_ptr = __translate(pointer, from_rank, to_rank, heap_bases, hint)
-    return tl.atomic_sub(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+    return tl.atomic_sub(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
 
 @triton.jit
-def atomic_cas(pointer, cmp, val, from_rank, to_rank, heap_bases, sem=None, scope=None, hint: tl.constexpr = None):
+def atomic_cas(pointer, cmp, val, from_rank, to_rank, heap_bases, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
     """
     Atomically compares and exchanges the specified rank's memory location.
 
@@ -450,12 +450,12 @@ def atomic_cas(pointer, cmp, val, from_rank, to_rank, heap_bases, sem=None, scop
         >>>     old_val = iris.atomic_cas(ptr, expected, new_val, cur_rank, remote_rank, heap_bases)
     """
     translated_ptr = __translate(pointer, from_rank, to_rank, heap_bases, hint)
-    return tl.atomic_cas(translated_ptr, cmp, val, sem=sem, scope=scope)
+    return tl.atomic_cas(translated_ptr, cmp, val, sem=sem, scope=scope, noav=noav)
 
 
 @triton.jit
 def atomic_xchg(
-    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None
+    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False
 ):
     """
     Performs an atomic exchange at the specified rank's memory location.
@@ -489,12 +489,12 @@ def atomic_xchg(
         >>>     old_val = iris.atomic_xchg(ptr, new_value, cur_rank, remote_rank, heap_bases)
     """
     translated_ptr = __translate(pointer, from_rank, to_rank, heap_bases, hint)
-    return tl.atomic_xchg(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+    return tl.atomic_xchg(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
 
 @triton.jit
 def atomic_xor(
-    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None
+    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False
 ):
     """
     Performs an atomic xor at the specified rank's memory location.
@@ -528,12 +528,12 @@ def atomic_xor(
         >>>     old_val = iris.atomic_xor(ptr, mask_val, cur_rank, remote_rank, heap_bases)
     """
     translated_ptr = __translate(pointer, from_rank, to_rank, heap_bases, hint)
-    return tl.atomic_xor(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+    return tl.atomic_xor(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
 
 @triton.jit
 def atomic_and(
-    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None
+    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False
 ):
     """
     Performs an atomic and at the specified rank's memory location.
@@ -567,11 +567,11 @@ def atomic_and(
         >>>     old_val = iris.atomic_and(ptr, mask_val, cur_rank, remote_rank, heap_bases)
     """
     translated_ptr = __translate(pointer, from_rank, to_rank, heap_bases, hint)
-    return tl.atomic_and(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+    return tl.atomic_and(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
 
 @triton.jit
-def atomic_or(pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None):
+def atomic_or(pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
     """
     Performs an atomic or at the specified rank's memory location.
 
@@ -604,12 +604,12 @@ def atomic_or(pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None,
         >>>     old_val = iris.atomic_or(ptr, mask_val, cur_rank, remote_rank, heap_bases)
     """
     translated_ptr = __translate(pointer, from_rank, to_rank, heap_bases, hint)
-    return tl.atomic_or(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+    return tl.atomic_or(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
 
 @triton.jit
 def atomic_min(
-    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None
+    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False
 ):
     """
     Performs an atomic min at the specified rank's memory location.
@@ -643,12 +643,12 @@ def atomic_min(
         >>>     old_val = iris.atomic_min(ptr, new_val, cur_rank, remote_rank, heap_bases)
     """
     translated_ptr = __translate(pointer, from_rank, to_rank, heap_bases, hint)
-    return tl.atomic_min(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+    return tl.atomic_min(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
 
 @triton.jit
 def atomic_max(
-    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None
+    pointer, val, from_rank, to_rank, heap_bases, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False
 ):
     """
     Performs an atomic max at the specified rank's memory location.
@@ -682,4 +682,4 @@ def atomic_max(
         >>>     old_val = iris.atomic_max(ptr, new_val, cur_rank, remote_rank, heap_bases)
     """
     translated_ptr = __translate(pointer, from_rank, to_rank, heap_bases, hint)
-    return tl.atomic_max(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+    return tl.atomic_max(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)

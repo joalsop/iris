@@ -465,7 +465,7 @@ class Context:
         tl.store(translated_dst, data, mask=mask, cache_modifier=store_cache_modifier)
 
     @triton.jit
-    def atomic_add(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None):
+    def atomic_add(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
         """
         Performs an atomic add at the specified rank's memory location.
 
@@ -489,10 +489,10 @@ class Context:
             >>> old_val = ctx.atomic_add(counter, 1, to_rank=1)
         """
         translated_ptr = self._translate(pointer, self.rank, to_rank, hint)
-        return tl.atomic_add(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+        return tl.atomic_add(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
     @triton.jit
-    def atomic_sub(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None):
+    def atomic_sub(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
         """
         Atomically subtracts data from the specified rank's memory location.
 
@@ -513,10 +513,10 @@ class Context:
             Block: The data stored at pointer before the atomic operation.
         """
         translated_ptr = self._translate(pointer, self.rank, to_rank, hint)
-        return tl.atomic_sub(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+        return tl.atomic_sub(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
     @triton.jit
-    def atomic_cas(self, pointer, cmp, val, to_rank, sem=None, scope=None, hint: tl.constexpr = None):
+    def atomic_cas(self, pointer, cmp, val, to_rank, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
         """
         Performs an atomic compare-and-swap at the specified rank's memory location.
 
@@ -538,10 +538,10 @@ class Context:
             Block: The data stored at pointer before the atomic operation.
         """
         translated_ptr = self._translate(pointer, self.rank, to_rank, hint)
-        return tl.atomic_cas(translated_ptr, cmp, val, sem=sem, scope=scope)
+        return tl.atomic_cas(translated_ptr, cmp, val, sem=sem, scope=scope, noav=noav)
 
     @triton.jit
-    def atomic_xchg(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None):
+    def atomic_xchg(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
         """
         Performs an atomic exchange at the specified rank's memory location.
 
@@ -562,10 +562,10 @@ class Context:
             Block: The data stored at pointer before the atomic operation.
         """
         translated_ptr = self._translate(pointer, self.rank, to_rank, hint)
-        return tl.atomic_xchg(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+        return tl.atomic_xchg(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
     @triton.jit
-    def atomic_xor(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None):
+    def atomic_xor(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
         """
         Performs an atomic XOR at the specified rank's memory location.
 
@@ -586,10 +586,10 @@ class Context:
             Block: The data stored at pointer before the atomic operation.
         """
         translated_ptr = self._translate(pointer, self.rank, to_rank, hint)
-        return tl.atomic_xor(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+        return tl.atomic_xor(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
     @triton.jit
-    def atomic_and(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None):
+    def atomic_and(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
         """
         Performs an atomic AND at the specified rank's memory location.
 
@@ -610,10 +610,10 @@ class Context:
             Block: The data stored at pointer before the atomic operation.
         """
         translated_ptr = self._translate(pointer, self.rank, to_rank, hint)
-        return tl.atomic_and(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+        return tl.atomic_and(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
     @triton.jit
-    def atomic_or(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None):
+    def atomic_or(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
         """
         Performs an atomic OR at the specified rank's memory location.
 
@@ -634,10 +634,10 @@ class Context:
             Block: The data stored at pointer before the atomic operation.
         """
         translated_ptr = self._translate(pointer, self.rank, to_rank, hint)
-        return tl.atomic_or(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+        return tl.atomic_or(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
     @triton.jit
-    def atomic_min(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None):
+    def atomic_min(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
         """
         Performs an atomic minimum at the specified rank's memory location.
 
@@ -658,10 +658,10 @@ class Context:
             Block: The data stored at pointer before the atomic operation.
         """
         translated_ptr = self._translate(pointer, self.rank, to_rank, hint)
-        return tl.atomic_min(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+        return tl.atomic_min(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
     @triton.jit
-    def atomic_max(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None):
+    def atomic_max(self, pointer, val, to_rank, mask=None, sem=None, scope=None, hint: tl.constexpr = None, noav: tl.constexpr = False):
         """
         Performs an atomic maximum at the specified rank's memory location.
 
@@ -682,7 +682,7 @@ class Context:
             Block: The data stored at pointer before the atomic operation.
         """
         translated_ptr = self._translate(pointer, self.rank, to_rank, hint)
-        return tl.atomic_max(translated_ptr, val, mask=mask, sem=sem, scope=scope)
+        return tl.atomic_max(translated_ptr, val, mask=mask, sem=sem, scope=scope, noav=noav)
 
     # === Tile-level collective methods ===
 
