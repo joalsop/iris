@@ -19,10 +19,31 @@ import torch
 import torch.multiprocessing as mp
 import torch.distributed as dist
 import iris
+import triton
+import triton.language as tl
 import argparse
 
 # Assume the kernels are in a file named all_gather_gemm_push.py
 from all_gather_gemm_push import push_shards_kernel, gemm_push_kernel
+
+
+@triton.jit
+def _zero_flags_wt_kernel(flags_ptr, n_elements, BLOCK: tl.constexpr):
+    """Zero signal_flags using write-through stores.
+
+    signal_flags.zero_() writes through L1/L2 (write-back path), but the
+    consumer polls flags with .cv which bypasses all caches and reads from
+    fabric-coherent memory.  After iteration N the flag value 1 sits in
+    coherent memory; after zero_() the value 0 sits only in L2.  The next
+    .cv poll sees the stale 1 and skips the wait.
+
+    .wt stores bypass L1/L2 entirely, so the zeros reach the same
+    fabric-coherent memory domain that .cv reads from.
+    """
+    pid = tl.program_id(0)
+    offs = pid * BLOCK + tl.arange(0, BLOCK)
+    tl.store(flags_ptr + offs, tl.zeros([BLOCK], dtype=tl.int32),
+             mask=offs < n_elements, cache_modifier=".wt")
 
 
 def parse_args():
@@ -39,6 +60,17 @@ def parse_args():
     parser.add_argument(
         "--dtype", type=str, default="float16", choices=["float16", "bfloat16"], help="PyTorch data type to use."
     )
+    parser.add_argument(
+        "--noav",
+        action="store_true",
+        default=False,
+        help=(
+            "Suppress availability/visibility cache ops on cross-GPU release signal atomics. "
+            "Data stores use write-through (.wt) and flag/data loads use cache-volatile (.cv), "
+            "making MakeAvailable/MakeVisible redundant."
+        ),
+    )
+    parser.add_argument("--benchmark", action="store_true", default=False, help="Measure and report kernel throughput.")
     return parser.parse_args()
 
 
@@ -107,66 +139,82 @@ def example_run(rank: int, world_size: int, init_url: str, args: argparse.Namesp
 
     NUM_SMS = torch.cuda.get_device_properties(rank).multi_processor_count
 
-    # Launch the two-kernel Push pipeline
-    if rank == 0:
-        print("\nLaunching push_shards_kernel and gemm_push_kernel...")
-
-    # Define grid for the push kernel
+    noav = args.noav
+    even_k = A_local_iris.shape[1] % args.BLOCK_SIZE_K == 0
     push_grid = (num_m_tiles, num_k_tiles)
-    push_shards_kernel[push_grid](
-        A_local_iris,
-        A_inbox_iris,
-        signal_flags,
-        args.M,
-        A_local_iris.shape[1],
-        A_local_iris.stride(0),
-        A_local_iris.stride(1),
-        A_inbox_iris.stride(0),
-        A_inbox_iris.stride(1),
-        A_inbox_iris.stride(2),
-        signal_flags.stride(0),
-        signal_flags.stride(1),
-        signal_flags.stride(2),
-        signal_flags.stride(3),
-        BLOCK_SIZE_M=args.BLOCK_SIZE_M,
-        BLOCK_SIZE_K=args.BLOCK_SIZE_K,
-        cur_rank=rank,
-        world_size=world_size,
-        heap_bases=shmem.get_heap_bases(),
-    )
-
-    # Define grid for the GEMM kernel
     gemm_grid = (NUM_SMS,)
-    gemm_push_kernel[gemm_grid](
-        A_inbox_iris,
-        B,
-        C_fused,
-        args.M,
-        args.N,
-        args.K,
-        signal_flags,
-        A_inbox_iris.stride(0),
-        A_inbox_iris.stride(1),
-        A_inbox_iris.stride(2),
-        B.stride(0),
-        B.stride(1),
-        C_fused.stride(0),
-        C_fused.stride(1),
-        signal_flags.stride(0),
-        signal_flags.stride(1),
-        signal_flags.stride(2),
-        signal_flags.stride(3),
-        BLOCK_SIZE_M=args.BLOCK_SIZE_M,
-        BLOCK_SIZE_N=args.BLOCK_SIZE_N,
-        BLOCK_SIZE_K=args.BLOCK_SIZE_K,
-        GROUP_SIZE_M=args.GROUP_SIZE_M,
-        NUM_SMS=NUM_SMS,
-        NUM_XCDS=1,
-        EVEN_K=(A_local_iris.shape[1] % args.BLOCK_SIZE_K == 0),
-        cur_rank=rank,
-        world_size=world_size,
-    )
 
+    _N_FLAGS = signal_flags.numel()
+    _FLAGS_BLOCK: int = 1024
+    _flags_reset_grid = (triton.cdiv(_N_FLAGS, _FLAGS_BLOCK),)
+
+    def run_kernels():
+        # Use write-through stores so the zeros reach fabric-coherent memory.
+        # The consumer polls with .cv (cache-bypassing), so a write-back zero_()
+        # would leave the zeros in L2 while the .cv read sees the stale flag=1
+        # from the previous iteration in system-coherent memory.
+        _zero_flags_wt_kernel[_flags_reset_grid](
+            signal_flags, _N_FLAGS, BLOCK=_FLAGS_BLOCK
+        )
+        shmem.barrier()
+        push_shards_kernel[push_grid](
+            A_local_iris,
+            A_inbox_iris,
+            signal_flags,
+            args.M,
+            A_local_iris.shape[1],
+            A_local_iris.stride(0),
+            A_local_iris.stride(1),
+            A_inbox_iris.stride(0),
+            A_inbox_iris.stride(1),
+            A_inbox_iris.stride(2),
+            signal_flags.stride(0),
+            signal_flags.stride(1),
+            signal_flags.stride(2),
+            signal_flags.stride(3),
+            BLOCK_SIZE_M=args.BLOCK_SIZE_M,
+            BLOCK_SIZE_K=args.BLOCK_SIZE_K,
+            NOAV=noav,
+            cur_rank=rank,
+            world_size=world_size,
+            heap_bases=shmem.get_heap_bases(),
+        )
+        gemm_push_kernel[gemm_grid](
+            A_inbox_iris,
+            B,
+            C_fused,
+            args.M,
+            args.N,
+            args.K,
+            signal_flags,
+            A_inbox_iris.stride(0),
+            A_inbox_iris.stride(1),
+            A_inbox_iris.stride(2),
+            B.stride(0),
+            B.stride(1),
+            C_fused.stride(0),
+            C_fused.stride(1),
+            signal_flags.stride(0),
+            signal_flags.stride(1),
+            signal_flags.stride(2),
+            signal_flags.stride(3),
+            BLOCK_SIZE_M=args.BLOCK_SIZE_M,
+            BLOCK_SIZE_N=args.BLOCK_SIZE_N,
+            BLOCK_SIZE_K=args.BLOCK_SIZE_K,
+            GROUP_SIZE_M=args.GROUP_SIZE_M,
+            NUM_SMS=NUM_SMS,
+            NUM_XCDS=1,
+            EVEN_K=even_k,
+            NOAV=noav,
+            cur_rank=rank,
+            world_size=world_size,
+        )
+
+    if rank == 0:
+        print(f"\nLaunching push_shards_kernel and gemm_push_kernel (noav={noav})...")
+
+    # Warmup
+    run_kernels()
     torch.cuda.synchronize()
     shmem.barrier()
     dist.barrier()
@@ -188,6 +236,13 @@ def example_run(rank: int, world_size: int, init_url: str, args: argparse.Namesp
             print("❌ Validation FAILED")
             print(e)
         print("------------------")
+
+    if args.benchmark:
+        ms = iris.do_bench(run_kernels, shmem.barrier)
+        tflops = 2 * args.M * args.N * args.K * 1e-12 / (ms * 1e-3)
+        if rank == 0:
+            print(f"\n--- Benchmark (noav={noav}) ---")
+            print(f"All-Gather + GEMM (M={args.M} N={args.N} K={args.K}): {ms:.3f} ms  {tflops:.3f} tflops")
 
     shmem.barrier()
     dist.destroy_process_group()

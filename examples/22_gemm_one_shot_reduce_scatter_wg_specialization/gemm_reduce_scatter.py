@@ -34,6 +34,7 @@ def persistent_gemm_reduce_scatter_wg_specialized(
     NUM_SMS: tl.constexpr,
     NUM_XCDS: tl.constexpr,
     EVEN_K: tl.constexpr,
+    NOAV: tl.constexpr,
     heap_bases: tl.tensor,
     cur_rank: tl.constexpr,
     world_size: tl.constexpr,
@@ -137,7 +138,7 @@ def persistent_gemm_reduce_scatter_wg_specialized(
                 tl.atomic_max(mm_end_timestamp_ptr + tile_id, timestamp)
 
             tl.store(C + local_offset, c, mask=sub_mask, cache_modifier=".wt")
-            iris.atomic_cas(locks + tile_id, 0, 1, cur_rank, cur_rank, heap_bases, sem="release", scope="sys")
+            iris.atomic_cas(locks + tile_id, 0, 1, cur_rank, cur_rank, heap_bases, sem="release", scope="sys", noav=NOAV)
 
     else:
         COMM_SMS = NUM_SMS - GEMM_SMS
@@ -165,10 +166,13 @@ def persistent_gemm_reduce_scatter_wg_specialized(
             done = 0
             while done == 0:
                 done = iris.atomic_cas(
-                    locks + tile_id, 1, 0, cur_rank, cur_rank, heap_bases, sem="acquire", scope="sys"
+                    locks + tile_id, 1, 0, cur_rank, cur_rank, heap_bases, sem="acquire", scope="sys", noav=NOAV
                 )
 
-            c = tl.load(C + local_offset, mask=sub_mask)
+            if NOAV:
+                c = tl.load(C + local_offset, mask=sub_mask, cache_modifier=".cv")
+            else:
+                c = tl.load(C + local_offset, mask=sub_mask)
 
             # chunk i of M dimension goes to rank i
             tile_m_start = pid_m * BLOCK_SIZE_M

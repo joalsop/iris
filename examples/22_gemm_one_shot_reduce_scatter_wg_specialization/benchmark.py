@@ -64,6 +64,16 @@ def parse_args():
     )
     parser.add_argument("--num_stages", type=int, default=2, help="Number of stages")
     parser.add_argument("-r", "--num_ranks", type=int, default=2, help="Number of ranks/processes")
+    parser.add_argument(
+        "--noav",
+        action="store_true",
+        default=False,
+        help=(
+            "Suppress availability/visibility cache ops on intra-GPU lock atomics. "
+            "The data store already uses write-through (.wt); the post-acquire load "
+            "switches to cache-volatile (.cv), making MakeAvailable/MakeVisible redundant."
+        ),
+    )
 
     return vars(parser.parse_args())
 
@@ -190,6 +200,7 @@ def _worker(local_rank: int, world_size: int, init_url: str, args: dict):
                 args["trace_tiles"],
                 timestamps.mm_begin_timestamp,
                 timestamps.mm_end_timestamp,
+                args["noav"],
             )
             kernel_timing["gemm_rs"]["end_event"].record()
             kernel_timing["gemm_rs"]["experiments"] += 1

@@ -54,6 +54,7 @@ class MatMulReduceScatterWgSpecialized(torch.autograd.Function):
         COLLECT_TIMESTAMPS: bool = False,
         mm_begin_timestamp: torch.Tensor = None,
         mm_end_timestamp: torch.Tensor = None,
+        NOAV: bool = False,
     ):
         assert a.shape[1] == b.shape[0], "incompatible dimensions"
         M, K = a.shape
@@ -93,6 +94,7 @@ class MatMulReduceScatterWgSpecialized(torch.autograd.Function):
             NUM_SMS=num_sms,
             NUM_XCDS=num_xcds,
             EVEN_K=even_k,
+            NOAV=NOAV,
             num_stages=num_stages,
             num_warps=num_warps,
             waves_per_eu=waves_per_eu,
@@ -134,6 +136,7 @@ class MatMulReduceScatterWgSpecialized(torch.autograd.Function):
         COLLECT_TIMESTAMPS: bool = False,
         mm_begin_timestamp: torch.Tensor = None,
         mm_end_timestamp: torch.Tensor = None,
+        NOAV: bool = False,
     ):
         return MatMulReduceScatterWgSpecialized._call(
             a=a,
@@ -155,4 +158,5 @@ class MatMulReduceScatterWgSpecialized(torch.autograd.Function):
             COLLECT_TIMESTAMPS=COLLECT_TIMESTAMPS,
             mm_begin_timestamp=mm_begin_timestamp,
             mm_end_timestamp=mm_end_timestamp,
+            NOAV=NOAV,
         )

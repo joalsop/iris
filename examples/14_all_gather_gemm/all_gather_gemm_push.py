@@ -25,6 +25,7 @@ def push_shards_kernel(
     stride_sf_k,
     BLOCK_SIZE_M: tl.constexpr,
     BLOCK_SIZE_K: tl.constexpr,
+    NOAV: tl.constexpr,
     cur_rank: tl.constexpr,
     world_size: tl.constexpr,
     heap_bases: tl.tensor,
@@ -55,7 +56,13 @@ def push_shards_kernel(
         dest_ptr = (
             A_inbox + cur_rank * stride_ai_rank + offsets_m[:, None] * stride_ai_m + offsets_k[None, :] * stride_ai_k
         )
-        iris.store(dest_ptr, a_tile, cur_rank, dest_rank_id, heap_bases, mask=mask)
+        # When NOAV: write-through bypasses L1/L2 so the A tile reaches
+        # fabric-coherent memory before the release signal, making
+        # MakeAvailable on the release atomic redundant.
+        if NOAV:
+            iris.store(dest_ptr, a_tile, cur_rank, dest_rank_id, heap_bases, mask=mask, cache_modifier=".wt")
+        else:
+            iris.store(dest_ptr, a_tile, cur_rank, dest_rank_id, heap_bases, mask=mask)
 
         flag_ptr = (
             signal_flags
@@ -64,7 +71,8 @@ def push_shards_kernel(
             + pid_m * stride_sf_m
             + pid_k * stride_sf_k
         )
-        iris.atomic_add(flag_ptr, 1, cur_rank, dest_rank_id, heap_bases, sem="release", scope="sys")
+        # noav=NOAV: skip MakeAvailable — data already fabric-coherent via .wt
+        iris.atomic_add(flag_ptr, 1, cur_rank, dest_rank_id, heap_bases, sem="release", scope="sys", noav=NOAV)
 
 
 @triton.jit
@@ -94,6 +102,7 @@ def gemm_push_kernel(
     NUM_SMS: tl.constexpr,
     NUM_XCDS: tl.constexpr,
     EVEN_K: tl.constexpr,
+    NOAV: tl.constexpr,
     cur_rank: tl.constexpr,
     world_size: tl.constexpr,
 ):
@@ -152,7 +161,11 @@ def gemm_push_kernel(
                     + pid_m * stride_sf_m
                     + k_tile_idx * stride_sf_k
                 )
-                while tl.load(flag_ptr, cache_modifier=".ca") == 0:
+                # Always poll with .cv: the consumer has no formal acquire,
+                # so there is no MakeVisible to invalidate stale L1/L2 lines.
+                # .cv bypasses all GPU caches and reads directly from
+                # fabric-coherent memory, regardless of NOAV mode.
+                while tl.load(flag_ptr, cache_modifier=".cv") == 0:
                     pass
 
                 k_offset = k_tile_idx * BLOCK_SIZE_K
@@ -163,7 +176,10 @@ def gemm_push_kernel(
                     + rm[:, None] * stride_ai_m
                     + rk_local[None, :] * stride_ai_k
                 )
-                a = tl.load(tl.multiple_of(A_ptr, (1, 16)))
+                # Always load A tile with .cv for the same reason: the producer
+                # guarantees the tile is fabric-coherent (via .wt+noav=True or
+                # .wb+MakeAvailable), but the consumer's own L1/L2 may be stale.
+                a = tl.load(tl.multiple_of(A_ptr, (1, 16)), cache_modifier=".cv")
                 rk_global = (source_rank_id * K_local) + rk_local
                 B_ptr = B + rk_global[:, None] * stride_b_k + rn[None, :] * stride_b_n
                 b = tl.load(tl.multiple_of(B_ptr, (16, 1)))
@@ -178,7 +194,7 @@ def gemm_push_kernel(
                     + pid_m * stride_sf_m
                     + k_tile_idx * stride_sf_k
                 )
-                while tl.load(flag_ptr, cache_modifier=".ca") == 0:
+                while tl.load(flag_ptr, cache_modifier=".cv") == 0:
                     pass
 
                 k_offset = k_tile_idx * BLOCK_SIZE_K
@@ -189,7 +205,7 @@ def gemm_push_kernel(
                     + rm[:, None] * stride_ai_m
                     + rk_local[None, :] * stride_ai_k
                 )
-                a = tl.load(tl.multiple_of(A_ptr, (1, 16)), mask=(rk_local[None, :] < K_local), other=0.0)
+                a = tl.load(tl.multiple_of(A_ptr, (1, 16)), mask=(rk_local[None, :] < K_local), other=0.0, cache_modifier=".cv")
                 rk_global = (source_rank_id * K_local) + rk_local
                 B_ptr = B + rk_global[:, None] * stride_b_k + rn[None, :] * stride_b_n
                 b = tl.load(tl.multiple_of(B_ptr, (16, 1)), mask=(rk_global[:, None] < K), other=0.0)
