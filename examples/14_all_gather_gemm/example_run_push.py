@@ -71,6 +71,7 @@ def parse_args():
         ),
     )
     parser.add_argument("--benchmark", action="store_true", default=False, help="Measure and report kernel throughput.")
+    parser.add_argument("--port", type=int, default=29504, help="TCP rendezvous port for torch.distributed.")
     return parser.parse_args()
 
 
@@ -249,15 +250,26 @@ def example_run(rank: int, world_size: int, init_url: str, args: argparse.Namesp
 
 
 def main():
+    import tempfile, os
     args = parse_args()
     num_ranks = args.num_ranks
-    init_url = "tcp://127.0.0.1:29504"
+    # Use a per-run temp file for rendezvous to avoid TCP port TIME_WAIT conflicts
+    # between sequential benchmark trials.
+    with tempfile.NamedTemporaryFile(prefix="iris_dist_", suffix=".rendezvous",
+                                     delete=True) as f:
+        rendezvous_file = f.name
+    init_url = f"file://{rendezvous_file}"
     mp.spawn(
         fn=example_run,
         args=(num_ranks, init_url, args),
         nprocs=num_ranks,
         join=True,
     )
+    # Clean up rendezvous file if it still exists
+    try:
+        os.remove(rendezvous_file)
+    except FileNotFoundError:
+        pass
 
 
 if __name__ == "__main__":

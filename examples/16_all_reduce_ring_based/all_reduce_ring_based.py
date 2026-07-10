@@ -23,6 +23,7 @@ def persistent_all_reduce(
     GROUP_SIZE_M: tl.constexpr,
     COMM_SMS: tl.constexpr,
     NUM_XCDS: tl.constexpr,
+    NOAV: tl.constexpr,
     heap_bases: tl.tensor,
     cur_rank: tl.constexpr,
     world_size: tl.constexpr,
@@ -82,30 +83,45 @@ def persistent_all_reduce(
             # 1a) Wait for NEXT rank to be ready (its lock should be 0, meaning it finished previous step)
             # This prevents overwriting data that hasn't been consumed yet
             while (
-                iris.atomic_cas(flags + tile_id, 0, 0, cur_rank, next_rank, heap_bases, sem="acquire", scope="sys") != 0
+                iris.atomic_cas(flags + tile_id, 0, 0, cur_rank, next_rank, heap_bases,
+                                sem="acquire", scope="sys", noav=NOAV) != 0
             ):
                 pass
 
-            # 1b) Send our current accumulator tile to NEXT rank's ring buffer
-            iris.store(ring_buffer + offset, send_data, cur_rank, next_rank, heap_bases, mask=mask)
+            # 1b) Send our current accumulator tile to NEXT rank's ring buffer.
+            # When NOAV: .wt store bypasses L1/L2 so data is fabric-coherent before
+            # the release atomic, making MakeAvailable redundant.
+            if NOAV:
+                iris.store(ring_buffer + offset, send_data, cur_rank, next_rank, heap_bases,
+                           mask=mask, cache_modifier=".wt")
+            else:
+                iris.store(ring_buffer + offset, send_data, cur_rank, next_rank, heap_bases,
+                           mask=mask)
 
             tl.debug_barrier()
-            # Signal "ready" by setting NEXT rank's flag for this tile to 1
-            iris.atomic_xchg(flags + tile_id, 1, cur_rank, next_rank, heap_bases, sem="release", scope="sys")
+            # Signal "ready" — noav=NOAV skips MakeAvailable (data already fabric-coherent via .wt)
+            iris.atomic_xchg(flags + tile_id, 1, cur_rank, next_rank, heap_bases,
+                             sem="release", scope="sys", noav=NOAV)
 
-            # 2) Wait for PREV rank to signal our local flag for this tile
-            while tl.atomic_cas(flags + tile_id, 0, 0, sem="acquire", scope="sys") != 1:
+            # 2) Wait for PREV rank to signal our local flag for this tile.
+            # noav=NOAV skips MakeVisible; the recv load uses .cv to read fresh data.
+            while tl.atomic_cas(flags + tile_id, 0, 0, sem="acquire", scope="sys", noav=NOAV) != 1:
                 pass
 
-            # 3) Consume the received tile from our LOCAL ring buffer (prev wrote here)
-            recv_tile = tl.load(ring_buffer + offset, mask=mask, other=tl.zeros_like(acc))
+            # 3) Consume the received tile from our LOCAL ring buffer (prev wrote here).
+            # When NOAV: .cv bypasses stale L2 caches (prev rank wrote with .wt).
+            if NOAV:
+                recv_tile = tl.load(ring_buffer + offset, mask=mask,
+                                    other=tl.zeros_like(acc), cache_modifier=".cv")
+            else:
+                recv_tile = tl.load(ring_buffer + offset, mask=mask, other=tl.zeros_like(acc))
 
             # 4) Accumulate received data and prepare to forward it in next iteration
-            acc += recv_tile  # tl.load(ring_buffer + offset, mask=mask)
+            acc += recv_tile
             send_data = recv_tile  # Forward what we just received (not the accumulated sum)
 
             # 5) Reset our local flag to 0 (done consuming this step)
-            tl.atomic_xchg(flags + tile_id, 0, sem="release", scope="sys")
+            tl.atomic_xchg(flags + tile_id, 0, sem="release", scope="sys", noav=NOAV)
 
         # Write fully-reduced tile to local result buffer (no remote writes)
         o = acc.to(output.type.element_ty)

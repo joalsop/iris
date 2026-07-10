@@ -59,6 +59,12 @@ def parse_args():
     # For One Shot, use: 256
     parser.add_argument("--num_sms", type=int, default=48, help="Number of SMs for All-Reduce kernel")
     parser.add_argument("-r", "--num_ranks", type=int, default=2, help="Number of ranks/processes")
+    parser.add_argument(
+        "--noav",
+        action="store_true",
+        default=False,
+        help="Suppress MakeAvailable/MakeVisible on ring atomics; use .wt stores and .cv recv loads.",
+    )
 
     return vars(parser.parse_args())
 
@@ -169,6 +175,7 @@ def _worker(local_rank: int, world_size: int, init_url: str, args: dict):
                 args["gsize_m"],
                 args["num_sms"],
                 num_xcds,
+                args["noav"],
                 shmem.get_heap_bases(),
                 rank,
                 world_size,
@@ -268,17 +275,23 @@ def _worker(local_rank: int, world_size: int, init_url: str, args: dict):
 
 
 def main():
+    import tempfile, os
     args = parse_args()
-
     num_ranks = args["num_ranks"]
-
-    init_url = "tcp://127.0.0.1:29500"
+    # File-based rendezvous avoids TCP port TIME_WAIT conflicts between runs
+    with tempfile.NamedTemporaryFile(prefix="iris_ring_ar_", delete=True) as f:
+        rendezvous_file = f.name
+    init_url = f"file://{rendezvous_file}"
     mp.spawn(
         fn=_worker,
         args=(num_ranks, init_url, args),
         nprocs=num_ranks,
         join=True,
     )
+    try:
+        os.remove(rendezvous_file)
+    except FileNotFoundError:
+        pass
 
 
 if __name__ == "__main__":
