@@ -61,6 +61,7 @@ class matmul(torch.autograd.Function):
         COLLECT_TIMESTAMPS: bool = False,
         mm_begin_timestamp: torch.Tensor = None,
         mm_end_timestamp: torch.Tensor = None,
+        NOAV: bool = False,
     ):
         # checks constraints
         assert a.shape[1] == b.shape[0], "incompatible dimensions"
@@ -120,6 +121,7 @@ class matmul(torch.autograd.Function):
             heap_bases=heap_bases_ptr,
             cur_rank=rank,
             world_size=world_size,
+            NOAV=NOAV,
             COLLECT_TIMESTAMPS=COLLECT_TIMESTAMPS,
             mm_begin_timestamp_ptr=mm_begin_timestamp,
             mm_end_timestamp_ptr=mm_end_timestamp,
@@ -154,6 +156,7 @@ class matmul(torch.autograd.Function):
         COLLECT_TIMESTAMPS: bool = False,
         mm_begin_timestamp: torch.Tensor = None,
         mm_end_timestamp: torch.Tensor = None,
+        NOAV: bool = False,
     ):
         matmul._call(
             a=a,
@@ -173,6 +176,7 @@ class matmul(torch.autograd.Function):
             num_stages=num_stages,
             heap_bases_ptr=heap_bases_ptr,
             arch=arch,
+            NOAV=NOAV,
             COLLECT_TIMESTAMPS=COLLECT_TIMESTAMPS,
             mm_begin_timestamp=mm_begin_timestamp,
             mm_end_timestamp=mm_end_timestamp,

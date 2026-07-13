@@ -41,6 +41,7 @@ def persistent_gemm_all_scatter_wg_specialization(
     heap_bases: tl.tensor,
     cur_rank: tl.constexpr,
     world_size: tl.constexpr,
+    NOAV: tl.constexpr = False,
     COLLECT_TIMESTAMPS: tl.constexpr = False,
     mm_begin_timestamp_ptr: tl.tensor = None,
     mm_end_timestamp_ptr: tl.tensor = None,
@@ -140,7 +141,7 @@ def persistent_gemm_all_scatter_wg_specialization(
                 tl.atomic_max(mm_end_timestamp_ptr + tile_id, timestamp)
 
             tl.store(c_global + global_offset, c, mask=sub_mask, cache_modifier=".wt")
-            tl.atomic_xchg(locks + tile_id, 1, sem="release", scope="gpu")
+            tl.atomic_xchg(locks + tile_id, 1, sem="release", scope="gpu", noav=NOAV)
 
     else:  # pid >= GEMM_SMS
         COMM_SMS = NUM_SMS - GEMM_SMS
@@ -166,7 +167,7 @@ def persistent_gemm_all_scatter_wg_specialization(
             # ensure memory ordering once the lock is observed set.
             while tl.load(locks + tile_id, cache_modifier=".cv", volatile=True) != 1:
                 pass
-            tl.atomic_cas(locks + tile_id, 1, 1, sem="acquire", scope="gpu")
+            tl.atomic_cas(locks + tile_id, 1, 1, sem="acquire", scope="gpu", noav=NOAV)
 
             for remote_rank in range(world_size):
                 if remote_rank != cur_rank:

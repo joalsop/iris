@@ -67,6 +67,8 @@ def parse_args():
     )
     parser.add_argument("--num_stages", type=int, default=2, help="Number of stages")
     parser.add_argument("-r", "--num_ranks", type=int, default=2, help="Number of ranks/processes")
+    parser.add_argument("--noav", action="store_true", default=False,
+                        help="Suppress MakeAvailable/MakeVisible on GEMM/comm WG sync atomics.")
 
     return vars(parser.parse_args())
 
@@ -196,6 +198,7 @@ def _worker(local_rank: int, world_size: int, init_url: str, args: dict):
                 args["trace_tiles"],
                 timestamps.mm_begin_timestamp,
                 timestamps.mm_end_timestamp,
+                args["noav"],
             )
             kernel_timing["gemm"]["end_event"].record()
             kernel_timing["gemm"]["experiments"] += 1

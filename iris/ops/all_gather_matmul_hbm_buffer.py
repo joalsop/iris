@@ -228,6 +228,7 @@ def _hbm_buffer_all_gather_matmul_kernel(
     GEMM_TILES_PER_STAGE: tl.constexpr,
     FIRST_STAGE_FETCH_SMS: tl.constexpr,
     TRACE: tl.constexpr,
+    NOAV: tl.constexpr,
 ):
     pid = tl.program_id(0)
     acc_dtype = tl.int32 if C.type.element_ty == tl.int8 else tl.float32
@@ -313,7 +314,7 @@ def _hbm_buffer_all_gather_matmul_kernel(
 
                     flag_idx = m_tile * NUM_FLAG_GROUPS_K + k_flag_group
                     tl.debug_barrier()  # ensure all per-block stores are visible before setting the flag
-                    tl.atomic_xchg(flags_ptr + flag_idx, 1, sem="release", scope="gpu")
+                    tl.atomic_xchg(flags_ptr + flag_idx, 1, sem="release", scope="gpu", noav=NOAV)
 
         if TRACE:
             ctx.tracing.record_event_end(_trace_handle)
@@ -361,7 +362,7 @@ def _hbm_buffer_all_gather_matmul_kernel(
                 )
 
             flag_idx = pid_m * NUM_FLAG_GROUPS_K + k_fg
-            while tl.atomic_add(flags_ptr + flag_idx, 0, sem="acquire", scope="gpu") == 0:
+            while tl.atomic_add(flags_ptr + flag_idx, 0, sem="acquire", scope="gpu", noav=NOAV) == 0:
                 pass
 
             if TRACE:
@@ -529,6 +530,7 @@ def all_gather_matmul_hbm_buffer(
     num_fetch_stages: Optional[int] = None,
     first_stage_fetch_sms: Optional[int] = None,
     trace: bool = False,
+    noav: bool = False,
 ) -> FusedWorkspace:
     """
     All-gather + matmul with dedicated fetcher/GEMM workgroups.
@@ -695,6 +697,7 @@ def all_gather_matmul_hbm_buffer(
         gemm_tiles_per_stage,
         first_stage_fetch_sms,
         trace,
+        noav,
         **launch_kwargs,
     )
 
